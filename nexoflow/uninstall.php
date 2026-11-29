@@ -32,6 +32,7 @@ $nexoflow_options = array(
     'nexoflow_sync_lock',
     'nexoflow_agent_user_admin',
     'nexoflow_author_id',
+    'nexoflow_bundled_key_used',
 );
 
 foreach ($nexoflow_options as $nexoflow_option) {

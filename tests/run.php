@@ -132,6 +132,7 @@ require __DIR__ . '/indexnow.php';
 require __DIR__ . '/bing.php';
 require __DIR__ . '/seo.php';
 require __DIR__ . '/publisher.php';
+require __DIR__ . '/bundled-key.php';
 
 if ($failed > 0) {
     echo "\n{$failed} failed\n";

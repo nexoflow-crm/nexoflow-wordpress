@@ -4,7 +4,7 @@ Tags: seo, structured data, llms.txt, elementor, publishing
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.0.1
+Stable tag: 2.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Connects your site to your NexoFlow SEO team. It publishes posts, works on pages
 
 == Description ==
 
-NexoFlow is an AI SEO team for your website. This plugin is how the team works on a WordPress site. After you paste the site connect key from NexoFlow, the team can:
+NexoFlow is an AI SEO team for your website. This plugin is how the team works on a WordPress site. Once the site is connected, the team can:
 
 * publish and update your posts, with their categories, tags, featured images, search titles, descriptions and focus keywords;
 * work on your pages through the Website Agent, after your OK in NexoFlow;
@@ -22,11 +22,19 @@ NexoFlow is an AI SEO team for your website. This plugin is how the team works o
 
 = How it works =
 
+With the plugin downloaded from NexoFlow:
+
+1. Upload it under **Plugins → Add New Plugin → Upload Plugin** and choose **Install Now**.
+2. Choose **Activate Plugin**. The download carries your site connect key, so the site connects by itself.
+
+With the plugin from WordPress.org:
+
 1. Install and activate the NexoFlow plugin.
 2. Open **NexoFlow** in your WordPress admin sidebar.
 3. Paste the site connect key from NexoFlow.
 4. Click **Save** to test the connection.
-5. Use **Test connection** or **Sync now** whenever you want to check by hand.
+
+Use **Test connection** or **Sync now** whenever you want to check by hand.
 
 Once connected, the plugin checks for pending work from NexoFlow every minute. NexoFlow can also securely ask it to check at once, for example when you publish something immediately.
 
@@ -147,6 +155,10 @@ The last error is stored and shown on the settings page. Jobs are not retried fo
 No. Uninstall removes NexoFlow settings and the Website Agent request table. Posts and pages stay on the site.
 
 == Changelog ==
+
+= 2.1.0 =
+* The plugin downloaded from NexoFlow connects the site when it is activated, with nothing to paste. The key it carries is saved like a pasted key, and its file is deleted once the site has connected (or is disconnected). A key is taken once, so a key you change or disconnect by hand stays as you left it.
+* "Do it for me" in NexoFlow: after you approve NexoFlow in WordPress, NexoFlow adds this plugin and hands it your site connect key, with nothing to download or paste. Only an administrator's approval can hand the plugin a key.
 
 = 2.0.1 =
 * Elementor 4.4: pages are built with Elementor again. Elementor 4.4 renamed one of the abilities NexoFlow uses, so 2.0.0 said this Elementor version could not build pages. Elementor 4.3 keeps working as before.

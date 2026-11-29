@@ -26,6 +26,8 @@ class NexoFlow_Plugin
 
     private $page_cache;
 
+    private $bundled_key;
+
     public static function instance()
     {
         if (self::$instance === null) {
@@ -46,6 +48,7 @@ class NexoFlow_Plugin
         $this->bing = new NexoFlow_Bing();
         $this->seo = new NexoFlow_SEO();
         $this->page_cache = new NexoFlow_Page_Cache();
+        $this->bundled_key = new NexoFlow_Bundled_Key();
 
         add_action('plugins_loaded', array($this, 'init'));
         register_activation_hook(NEXOFLOW_FILE, array($this, 'activate'));
@@ -64,6 +67,8 @@ class NexoFlow_Plugin
         $this->indexnow->register();
         $this->bing->register();
         $this->seo->register();
+        // A key the download carries connects the site on the first admin page after activating.
+        $this->bundled_key->register();
     }
 
     public function activate()

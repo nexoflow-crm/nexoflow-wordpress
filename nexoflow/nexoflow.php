@@ -2,7 +2,7 @@
 /**
  * Plugin Name: NexoFlow
  * Description: Connects this WordPress site to its NexoFlow SEO team: articles, pages, search listings, link previews, structured data, redirects and speed.
- * Version: 2.0.1
+ * Version: 2.1.0
  * Author: fl0rentg
  * Author URI: https://nexoflow.net
  * License: GPLv2 or later
@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('NEXOFLOW_VERSION', '2.0.1');
+define('NEXOFLOW_VERSION', '2.1.0');
 define('NEXOFLOW_FILE', __FILE__);
 define('NEXOFLOW_DIR', plugin_dir_path(__FILE__));
 define('NEXOFLOW_URL', plugin_dir_url(__FILE__));
@@ -34,6 +34,7 @@ require_once NEXOFLOW_DIR . 'includes/class-seo.php';
 require_once NEXOFLOW_DIR . 'includes/class-page-cache.php';
 require_once NEXOFLOW_DIR . 'includes/class-rest.php';
 require_once NEXOFLOW_DIR . 'includes/class-settings.php';
+require_once NEXOFLOW_DIR . 'includes/class-bundled-key.php';
 require_once NEXOFLOW_DIR . 'includes/agent/class-agent-error.php';
 require_once NEXOFLOW_DIR . 'includes/agent/interface-agent-provider.php';
 require_once NEXOFLOW_DIR . 'includes/agent/interface-agent-builder.php';

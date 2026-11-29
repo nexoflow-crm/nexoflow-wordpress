@@ -378,6 +378,11 @@ class NexoFlow_Client
             $decoded = array();
         }
 
+        // NexoFlow answered the saved key: the site is connected, and a key file from the download is not needed.
+        if (class_exists('NexoFlow_Bundled_Key')) {
+            NexoFlow_Bundled_Key::forget_file();
+        }
+
         return $decoded;
     }
 
