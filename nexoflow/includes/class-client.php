@@ -8,6 +8,9 @@ class NexoFlow_Client
 {
     const TIMEOUT = 20;
 
+    /** How long connecting from a download (or from NexoFlow's Do it for me) waits: a blocked host must not hang it. */
+    const CONNECT_TIMEOUT = 5;
+
     /**
      * The key is only ever sent to the API address itself. A redirect is answered as an error, never followed, so
      * the key cannot be carried to another host or over plain HTTP.
@@ -231,9 +234,9 @@ class NexoFlow_Client
         return untrailingslashit($url);
     }
 
-    public function health()
+    public function health($timeout = self::TIMEOUT)
     {
-        return $this->request('GET', '/api/v1/wordpress-plugin/health');
+        return $this->request('GET', '/api/v1/wordpress-plugin/health', null, $timeout);
     }
 
     public function get_jobs()
@@ -313,7 +316,7 @@ class NexoFlow_Client
         );
     }
 
-    private function request($method, $path, $body = null)
+    private function request($method, $path, $body = null, $timeout = self::TIMEOUT)
     {
         $key = self::site_key();
 
@@ -324,7 +327,7 @@ class NexoFlow_Client
         $url = self::api_base() . $path;
         $args = array(
             'method' => $method,
-            'timeout' => self::TIMEOUT,
+            'timeout' => $timeout,
             'redirection' => self::REDIRECTION,
             'headers' => array(
                 'Authorization' => 'Bearer ' . $key,

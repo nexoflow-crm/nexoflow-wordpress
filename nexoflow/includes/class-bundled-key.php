@@ -5,18 +5,23 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * The site connect key inside a plugin downloaded from NexoFlow: site-connect-key.php in the plugin's folder, a PHP
- * file that returns the key, so a request for it from the web prints nothing. On the first admin page after the
- * plugin is activated (every hook is in place there, which it is not while activating), the key is saved the way a
- * pasted key is saved and the site connects at once, with nothing to paste. The file is deleted once NexoFlow has
- * answered the key, and when the site is disconnected.
+ * What a plugin downloaded from NexoFlow carries to connect the site: site-connect-key.php in the plugin's folder, a
+ * PHP file that returns it, so a request for it from the web prints nothing. The owner's own download carries the site
+ * connect key; a download from a link the owner sent to whoever runs the site carries a one-time connect code, which
+ * NexoFlow swaps once for the key. On the first admin page after the plugin is activated (every hook is in place
+ * there, which it is not while activating), the key is saved the way a pasted key is saved and the site connects at
+ * once, with nothing to paste. The file is deleted once NexoFlow has answered the key, once a code was tried, and when
+ * the site is disconnected.
  *
- * A key is taken once: its hash is kept, and a key the site took is never taken again, so a key the owner changed or
- * disconnected by hand stays as they left it. A plugin installed from anywhere else has no file and asks for the key.
+ * What the file holds is taken once: its hash is kept, and what the site took is never taken again, so a key the owner
+ * changed or disconnected by hand stays as they left it. On a network of sites only the main site takes it. A plugin
+ * installed from anywhere else has no file and asks for the key.
  */
 class NexoFlow_Bundled_Key
 {
     const FILE = 'site-connect-key.php';
+
+    const CODE_PATTERN = '/^nfwc_[0-9a-f]{48}$/';
 
     const USED_OPTION = 'nexoflow_bundled_key_used';
 
@@ -90,7 +95,7 @@ class NexoFlow_Bundled_Key
         return NEXOFLOW_DIR . self::FILE;
     }
 
-    /** The key the download carries, or '' when there is none (or what is there is not a key). */
+    /** The key or one-time code the download carries, or '' when there is none (or what is there is neither). */
     public static function read()
     {
         $path = self::path();
@@ -99,10 +104,51 @@ class NexoFlow_Bundled_Key
             return '';
         }
 
-        $key = include $path;
-        $key = is_string($key) ? trim($key) : '';
+        $value = include $path;
+        $value = is_string($value) ? trim($value) : '';
 
-        return NexoFlow_Client::is_valid_site_key($key) ? $key : '';
+        return NexoFlow_Client::is_valid_site_key($value) || self::is_code($value) ? $value : '';
+    }
+
+    public static function is_code($value)
+    {
+        return is_string($value) && preg_match(self::CODE_PATTERN, $value) === 1;
+    }
+
+    /**
+     * Swaps a link's one-time connect code for the site connect key at NexoFlow, once. The code goes as a header, never
+     * in the address, and no redirect is followed. The key, or a WP_Error with NexoFlow's reason.
+     */
+    public static function claim($code)
+    {
+        $response = wp_remote_request(NexoFlow_Client::api_base() . '/api/v1/wordpress-plugin/claim', array(
+            'method' => 'POST',
+            'timeout' => NexoFlow_Client::CONNECT_TIMEOUT,
+            'redirection' => NexoFlow_Client::REDIRECTION,
+            'headers' => array(
+                'Authorization' => 'Bearer ' . $code,
+                'Accept' => 'application/json',
+            ),
+            'user-agent' => 'NexoFlow-WordPress/' . NEXOFLOW_VERSION,
+        ));
+
+        if (is_wp_error($response)) {
+            return new WP_Error('nexoflow_http', __('Could not reach NexoFlow.', 'nexoflow'));
+        }
+
+        $status = (int) wp_remote_retrieve_response_code($response);
+        $decoded = json_decode((string) wp_remote_retrieve_body($response), true);
+        $key = is_array($decoded) && isset($decoded['key']) && is_string($decoded['key']) ? trim($decoded['key']) : '';
+
+        if ($status >= 200 && $status < 300 && !empty($decoded['ok']) && NexoFlow_Client::is_valid_site_key($key)) {
+            return $key;
+        }
+
+        $error = is_array($decoded) && isset($decoded['error']) && is_string($decoded['error']) && trim($decoded['error']) !== '' && strlen($decoded['error']) <= 300
+            ? trim($decoded['error'])
+            : __('NexoFlow did not take this download.', 'nexoflow');
+
+        return new WP_Error('nexoflow_code', $error);
     }
 
     public static function forget_file()
@@ -124,19 +170,41 @@ class NexoFlow_Bundled_Key
             return false;
         }
 
-        $key = self::read();
-
-        if ($key === '') {
+        // On a network of sites, only the main site connects from the download: every other site asks for its own key.
+        if (is_multisite() && !is_main_site()) {
             return false;
         }
 
-        $hash = hash('sha256', $key);
+        $carried = self::read();
+
+        if ($carried === '') {
+            return false;
+        }
+
+        $hash = hash('sha256', $carried);
 
         if (get_option(self::USED_OPTION, '') === $hash) {
             return false;
         }
 
         update_option(self::USED_OPTION, $hash, false);
+        $key = $carried;
+
+        if (self::is_code($carried)) {
+            $claimed = self::claim($carried);
+            // A code is tried once: whatever NexoFlow answered, the file has done its work.
+            self::forget_file();
+
+            if (is_wp_error($claimed)) {
+                // No key was saved, so Test connection cannot help: the plugin is downloaded again from the link.
+                set_transient(self::notice_name(), array('ok' => false, 'message' => $claimed->get_error_message(), 'test' => false), 600);
+
+                return true;
+            }
+
+            $key = $claimed;
+        }
+
         $result = self::save_and_connect($key);
         set_transient(
             self::notice_name(),
@@ -159,7 +227,7 @@ class NexoFlow_Bundled_Key
         do_action('nexoflow_site_key_saved', get_current_user_id());
 
         $client = new NexoFlow_Client();
-        $result = $client->health();
+        $result = $client->health(NexoFlow_Client::CONNECT_TIMEOUT);
 
         if (is_wp_error($result) || !is_array($result) || empty($result['ok'])) {
             $message = is_wp_error($result) ? $result->get_error_message() : __('Could not reach NexoFlow.', 'nexoflow');
@@ -211,15 +279,22 @@ class NexoFlow_Bundled_Key
         if ($message !== '' && !preg_match('/[.!?]$/', $message)) {
             $message .= '.';
         }
+
         echo '<div class="notice notice-error is-dismissible"><p>'
             . esc_html(sprintf(
                 /* translators: %s: why the site could not connect */
                 __('NexoFlow could not connect this site yet: %s', 'nexoflow'),
                 $message
-            ))
-            . ' <a href="' . esc_url(admin_url('admin.php?page=' . NexoFlow_Settings::PAGE)) . '">'
-            . esc_html__('Open NexoFlow and choose Test connection', 'nexoflow')
-            . '</a></p></div>';
+            ));
+
+        // A download's code that did not work saved no key: Test connection has nothing to try.
+        if (!isset($notice['test']) || $notice['test'] !== false) {
+            echo ' <a href="' . esc_url(admin_url('admin.php?page=' . NexoFlow_Settings::PAGE)) . '">'
+                . esc_html__('Open NexoFlow and choose Test connection', 'nexoflow')
+                . '</a>';
+        }
+
+        echo '</p></div>';
     }
 
     private static function notice_name()

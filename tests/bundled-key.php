@@ -133,6 +133,59 @@ $GLOBALS['nexoflow_api_answers'] = array(array('code' => 401, 'body' => '{"ok":f
 $nexoflow_answer = NexoFlow_Bundled_Key::connect_from_request(new WP_REST_Request('/nexoflow/v1/connect', array('key' => 'nfwp_' . str_repeat('a8', 24))));
 nexoflow_assert($nexoflow_answer->data['connected'] === false && $nexoflow_answer->data['message'] === 'Invalid site connect key.', "A key NexoFlow refuses says so, with NexoFlow's reason");
 
+// A download from a link the owner sent carries a one-time code: NexoFlow swaps it once for the key.
+$GLOBALS['nexoflow_options'] = array();
+$nexoflow_code = 'nfwc_' . str_repeat('3a', 24);
+$nexoflow_swapped = 'nfwp_' . str_repeat('5c', 24);
+nexoflow_bundled_key_file($nexoflow_code);
+nexoflow_assert(NexoFlow_Bundled_Key::read() === $nexoflow_code, 'A one-time code in the download is read');
+$nexoflow_bundled_saved_by = array();
+$GLOBALS['nexoflow_api_requests'] = array();
+$GLOBALS['nexoflow_api_answers'] = array(
+    array('code' => 200, 'body' => '{"ok":true,"key":"' . $nexoflow_swapped . '"}'),
+    array('code' => 200, 'body' => '{"ok":true,"project":{"name":"Summit Plumbing"}}'),
+);
+nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true, 'An administrator takes the code from the download');
+$nexoflow_claim = $GLOBALS['nexoflow_api_requests'][0] ?? array('url' => '', 'args' => array());
+nexoflow_assert(substr($nexoflow_claim['url'], -strlen('/api/v1/wordpress-plugin/claim')) === '/api/v1/wordpress-plugin/claim' && ($nexoflow_claim['args']['method'] ?? '') === 'POST', 'The code is swapped at NexoFlow');
+nexoflow_assert(($nexoflow_claim['args']['headers']['Authorization'] ?? '') === 'Bearer ' . $nexoflow_code && strpos($nexoflow_claim['url'], $nexoflow_code) === false, 'as a header, never in the address');
+nexoflow_assert(($nexoflow_claim['args']['redirection'] ?? -1) === 0 && ($nexoflow_claim['args']['timeout'] ?? 0) === NexoFlow_Client::CONNECT_TIMEOUT, 'following no redirect, and waiting a few seconds at most');
+nexoflow_assert(($GLOBALS['nexoflow_options']['nexoflow_site_key'] ?? '') === $nexoflow_swapped, 'The key NexoFlow handed back is saved, never the code');
+nexoflow_assert((int) ($GLOBALS['nexoflow_options']['nexoflow_connected'] ?? 0) === 1, 'and the site connects at once');
+nexoflow_assert(($GLOBALS['nexoflow_api_requests'][1]['args']['timeout'] ?? 0) === NexoFlow_Client::CONNECT_TIMEOUT, 'Connecting from the download waits a few seconds at most');
+nexoflow_assert(!file_exists(NexoFlow_Bundled_Key::path()), 'The file goes once the code was used');
+
+// A code NexoFlow refuses (used, or its link ended): nothing saved, the reason said, no Test connection to send them to.
+$GLOBALS['nexoflow_options'] = array();
+nexoflow_bundled_key_file('nfwc_' . str_repeat('4b', 24));
+$GLOBALS['nexoflow_api_requests'] = array();
+$GLOBALS['nexoflow_api_answers'] = array(array('code' => 401, 'body' => '{"ok":false,"error":"This download was already used, or the link it came from stopped working."}'));
+nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true, 'A refused code is tried');
+nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']) && count($GLOBALS['nexoflow_api_requests']) === 1, 'and nothing is saved or sent after it');
+nexoflow_assert(!file_exists(NexoFlow_Bundled_Key::path()), 'The file goes: the same code is never tried again');
+$nexoflow_bundled_html = nexoflow_bundled_notice_html();
+nexoflow_assert(strpos($nexoflow_bundled_html, 'already used') !== false && strpos($nexoflow_bundled_html, 'Test connection') === false, "The next admin page gives NexoFlow's reason, and no Test connection");
+foreach (array('{"ok":true}', '{"ok":true,"key":"nfwc_' . str_repeat('1', 48) . '"}', '{"ok":true,"key":"<b>"}') as $nexoflow_odd) {
+    $GLOBALS['nexoflow_options'] = array();
+    nexoflow_bundled_key_file('nfwc_' . substr(hash('sha256', $nexoflow_odd), 0, 48));
+    $GLOBALS['nexoflow_api_answers'] = array(array('code' => 200, 'body' => $nexoflow_odd));
+    NexoFlow_Bundled_Key::adopt();
+    nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']), 'An answer with no key in it saves nothing: ' . $nexoflow_odd);
+}
+
+// On a network of sites only the main site takes the download's key.
+$GLOBALS['nexoflow_options'] = array();
+$GLOBALS['nexoflow_multisite'] = true;
+$GLOBALS['nexoflow_multisite_subsite'] = true;
+nexoflow_bundled_key_file('nfwp_' . str_repeat('6d', 24));
+$GLOBALS['nexoflow_api_requests'] = array();
+nexoflow_assert(NexoFlow_Bundled_Key::adopt() === false, 'Another site of the network takes nothing');
+nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']) && $GLOBALS['nexoflow_api_requests'] === array(), 'and saves or sends nothing');
+$GLOBALS['nexoflow_multisite_subsite'] = false;
+$GLOBALS['nexoflow_api_answers'] = array(array('code' => 200, 'body' => '{"ok":true,"project":{"name":"Summit Plumbing"}}'));
+nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true, 'The main site of the network takes it');
+unset($GLOBALS['nexoflow_multisite'], $GLOBALS['nexoflow_multisite_subsite']);
+
 @unlink(NexoFlow_Bundled_Key::path());
 $GLOBALS['nexoflow_options'] = $nexoflow_bundled_saved_options;
 $GLOBALS['nexoflow_current_user'] = $nexoflow_bundled_saved_user;

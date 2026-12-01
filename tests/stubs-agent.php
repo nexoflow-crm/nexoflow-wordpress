@@ -655,7 +655,12 @@ function get_bloginfo($show = '')
 
 function is_multisite()
 {
-    return false;
+    return !empty($GLOBALS['nexoflow_multisite']);
+}
+
+function is_main_site()
+{
+    return empty($GLOBALS['nexoflow_multisite']) || empty($GLOBALS['nexoflow_multisite_subsite']);
 }
 
 function wp_timezone_string()
