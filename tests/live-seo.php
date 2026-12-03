@@ -163,6 +163,82 @@ if (!empty($other)) {
     $status = nf_result(nf_do('seo.status'));
     nf_ok($status['tags_by'] === $other[0], 'The status says who prints the tags');
     nf_ok($status['other_seo_plugins'] === $other, 'The status names the other plugin');
+    $through = in_array($other[0], NexoFlow_SEO::ARCHIVE_HIDING_THROUGH, true);
+    nf_ok(in_array($other[0], (array) $status['archive_hiding_through'], true) === $through, 'The status says whether archives are kept out of search through it');
+
+    if ($through) {
+        nf_section('Archives kept out of search through ' . $other[0]);
+        $noindex = function ($url) {
+            return (bool) preg_match('#<meta name=[\'"]robots[\'"][^>]*noindex#', nf_get($url)['body']);
+        };
+        // One sitemap's address in a sitemap index; All in One SEO writes each one as CDATA.
+        $sitemap = function ($index, $what) {
+            return preg_match('#<loc>(?:<!\[CDATA\[)?([^<\]]*/' . $what . '-sitemap\d*\.xml)(?:\]\]>)?</loc>#', $index, $match) ? html_entity_decode($match[1]) : '';
+        };
+        $listed = function ($index, $what) use ($sitemap) {
+            return $sitemap($index, $what) !== '';
+        };
+        $index_url = $other[0] === 'aioseo' ? $home . 'sitemap.xml' : $home . 'sitemap_index.xml';
+        $tag_name = $GLOBALS['nf']['run'] . '-tag';
+        $tagged = nf_page('A Tagged Article', '<p>' . $long_text . '</p>', 'post');
+        wp_set_post_terms($tagged, array($tag_name), 'post_tag');
+        $tag = (string) get_term_link($tag_name, 'post_tag');
+        $category = (string) get_term_link(1, 'category');
+        $author = get_author_posts_url(1);
+        $year = get_year_link((int) get_the_date('Y', $tagged));
+        $pages = array('author page' => $author, 'date page' => $year, 'tag page' => $tag, 'default category' => $category);
+        // An SEO plugin may keep some of these out by itself (Yoast SEO date pages; Rank Math author, date and tag
+        // pages unless set otherwise). NexoFlow only ever adds noindex, so those show nothing of NexoFlow's.
+        $before = array_map($noindex, $pages);
+
+        foreach ($before as $what => $hidden) {
+            if ($hidden) {
+                echo "SKIP  {$other[0]} keeps the {$what} out of search by itself\n";
+            }
+        }
+
+        nf_ok(in_array(false, $before, true), 'At least one of them is in search before anything is asked');
+        $index_before = nf_get($index_url)['body'];
+        nf_ok($listed($index_before, 'post'), 'Its sitemap index lists the posts');
+
+        $site = nf_do('seo.update_site', array('noindex_author' => true, 'noindex_date' => true, 'noindex_tag' => true, 'noindex_term_ids' => array(array('term_id' => 1))));
+        nf_ok($site['status'] === 200, 'Author, date, tag and single category pages can be kept out');
+        foreach ($pages as $what => $url) {
+            if (!$before[$what]) {
+                nf_ok($noindex($url), 'Its robots tag says noindex on the ' . $what);
+            }
+        }
+
+        nf_ok(!$noindex(get_permalink($tagged)) && !$noindex($home), 'Not on a post or the homepage');
+        $index_after = nf_get($index_url)['body'];
+
+        foreach (array('author' => 'authors', 'date' => 'dates', 'post_tag' => 'tags') as $what => $label) {
+            if ($listed($index_before, $what)) {
+                nf_ok(!$listed($index_after, $what), 'Its sitemap index no longer lists the ' . $label);
+            } else {
+                echo "SKIP  Its sitemap index did not list the {$label} to begin with\n";
+            }
+        }
+
+        if ($listed($index_after, 'category')) {
+            nf_ok(strpos(nf_get($sitemap($index_after, 'category'))['body'], $category) === false, 'The default category leaves its category sitemap');
+        } else {
+            echo "SKIP  Its sitemap index lists no categories\n";
+        }
+
+        $posts = $listed($index_after, 'post') ? nf_get($sitemap($index_after, 'post'))['body'] : '';
+        nf_ok(strpos($posts, get_permalink($tagged)) !== false, 'A post in a term kept out stays in the sitemap');
+
+        nf_do('seo.update_site', array('noindex_author' => false, 'noindex_date' => false, 'noindex_tag' => false, 'noindex_term_ids' => array()));
+        nf_ok(array_map($noindex, $pages) === $before, 'It can be put back: each page is as its SEO plugin had it');
+        $index_back = nf_get($index_url)['body'];
+        nf_ok($listed($index_back, 'author') === $listed($index_before, 'author') && $listed($index_back, 'post_tag') === $listed($index_before, 'post_tag'), 'And the sitemap index is as it was');
+        $made = get_term_by('name', $tag_name, 'post_tag');
+
+        if ($made) {
+            wp_delete_term((int) $made->term_id, 'post_tag');
+        }
+    }
 } else {
     nf_section('Connected: every page gets its tags with nothing written yet');
     $html = nf_get(get_permalink($plain))['body'];

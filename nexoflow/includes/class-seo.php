@@ -11,7 +11,9 @@ if (!defined('ABSPATH')) {
  * and redirects for addresses that are gone.
  *
  * Connected sites only. With another SEO plugin active that plugin keeps printing
- * the tags, and what NexoFlow writes goes into that plugin's own fields.
+ * the tags, and what NexoFlow writes goes into that plugin's own fields. Archives
+ * kept out of search go through All in One SEO's, Yoast SEO's or Rank Math's own
+ * robots tag and sitemap.
  */
 class NexoFlow_SEO
 {
@@ -75,6 +77,18 @@ class NexoFlow_SEO
         ),
     );
 
+    /**
+     * The SEO plugins NexoFlow keeps archives out of search through when one of them prints the tags: their own
+     * robots tag says noindex, and their own sitemap leaves the pages out.
+     */
+    const ARCHIVE_HIDING_THROUGH = array('aioseo', 'yoast', 'rank_math');
+
+    /** The settings that keep archives out of search. */
+    const ARCHIVE_SETTINGS = array('noindex_author', 'noindex_date', 'noindex_tag', 'noindex_category', 'noindex_term_ids');
+
+    /** Marks a sitemap entry All in One SEO is about to list for a page that is kept out of search. */
+    const HIDDEN_ENTRY = 'nexoflow_hidden';
+
     private static $settings = null;
 
     public function register()
@@ -103,6 +117,21 @@ class NexoFlow_SEO
         add_filter('aioseo_description', array($this, 'aioseo_description'));
         add_filter('aioseo_canonical_url', array($this, 'aioseo_canonical'));
         add_filter('aioseo_robots_meta', array($this, 'aioseo_robots'));
+        add_filter('aioseo_sitemap_indexes', array($this, 'aioseo_sitemap_indexes'));
+        add_filter('aioseo_sitemap_author_archives', array($this, 'aioseo_sitemap_authors'));
+        add_filter('aioseo_sitemap_date_archives', array($this, 'aioseo_sitemap_dates'));
+        add_filter('aioseo_sitemap_term', array($this, 'aioseo_sitemap_term'), 10, 3);
+        add_filter('aioseo_sitemap_terms', array($this, 'aioseo_sitemap_terms'));
+
+        // Archives kept out of search where Yoast SEO or Rank Math prints the tags and the sitemap.
+        add_filter('wpseo_robots_array', array($this, 'yoast_robots'), 10, 2);
+        add_filter('wpseo_sitemap_exclude_taxonomy', array($this, 'sitemap_exclude_taxonomy'), 10, 2);
+        add_filter('wpseo_exclude_from_sitemap_by_term_ids', array($this, 'yoast_sitemap_term_ids'));
+        add_filter('wpseo_sitemap_exclude_author', array($this, 'yoast_sitemap_authors'));
+        add_filter('rank_math/frontend/robots', array($this, 'rank_math_robots'));
+        add_filter('rank_math/sitemap/exclude_taxonomy', array($this, 'sitemap_exclude_taxonomy'), 10, 2);
+        add_filter('rank_math/sitemap/entry', array($this, 'rank_math_sitemap_entry'), 10, 3);
+        add_filter('rank_math/sitemap/index/entry', array($this, 'rank_math_sitemap_index_entry'), 10, 2);
     }
 
     // ── What is on this site ────────────────────────────────────────────────────
@@ -150,6 +179,91 @@ class NexoFlow_SEO
         return !empty($settings['printing']) && (bool) apply_filters('nexoflow_seo_print', true);
     }
 
+    /**
+     * Whether keeping archives out of search changes what search engines read on this site: NexoFlow prints the
+     * tags, or the SEO plugin that prints them is one NexoFlow works through.
+     */
+    public static function hides_archives()
+    {
+        if (self::printing()) {
+            return true;
+        }
+
+        $others = self::other_plugins();
+
+        return NexoFlow_Client::has_site_key() && !empty($others) && in_array($others[0], self::ARCHIVE_HIDING_THROUGH, true);
+    }
+
+    /**
+     * Whether the settings keep an archive out of search: an author page ('author'), a date page ('date'), or a
+     * category, tag or other term page ('term', with its taxonomy and term id).
+     */
+    public static function archive_hidden($kind, $taxonomy = '', $term_id = 0)
+    {
+        $settings = self::settings();
+
+        if ($kind === 'author') {
+            return !empty($settings['noindex_author']);
+        }
+
+        if ($kind === 'date') {
+            return !empty($settings['noindex_date']);
+        }
+
+        if ($kind !== 'term') {
+            return false;
+        }
+
+        if (($taxonomy === 'post_tag' && !empty($settings['noindex_tag'])) || ($taxonomy === 'category' && !empty($settings['noindex_category']))) {
+            return true;
+        }
+
+        return (int) $term_id > 0 && in_array((int) $term_id, array_map('intval', (array) $settings['noindex_term_ids']), true);
+    }
+
+    /** Whether the archive page being shown is one the settings keep out of search. */
+    public static function shown_archive_hidden()
+    {
+        $settings = self::settings();
+
+        if (is_author()) {
+            return !empty($settings['noindex_author']);
+        }
+
+        if (is_year() || is_month() || is_day()) {
+            return !empty($settings['noindex_date']);
+        }
+
+        if ((is_tag() && !empty($settings['noindex_tag'])) || (is_category() && !empty($settings['noindex_category']))) {
+            return true;
+        }
+
+        return (is_category() || is_tag() || is_tax()) && self::archive_hidden('term', '', (int) get_queried_object_id());
+    }
+
+    /** Whether a taxonomy's whole sitemap is left out: every category, or every tag, kept out of search. */
+    private static function taxonomy_hidden($taxonomy)
+    {
+        $settings = self::settings();
+
+        return ($taxonomy === 'category' && !empty($settings['noindex_category'])) || ($taxonomy === 'post_tag' && !empty($settings['noindex_tag']));
+    }
+
+    /**
+     * Another SEO plugin keeps a copy of its sitemap, so a change to which archives are kept out of search is shown
+     * at once. Rank Math keeps one by default; Yoast SEO only when a site switched its own on.
+     */
+    private static function clear_other_sitemaps()
+    {
+        if (class_exists('WPSEO_Sitemaps_Cache') && is_callable(array('WPSEO_Sitemaps_Cache', 'clear'))) {
+            call_user_func(array('WPSEO_Sitemaps_Cache', 'clear'));
+        }
+
+        if (class_exists('RankMath\\Sitemap\\Cache') && is_callable(array('RankMath\\Sitemap\\Cache', 'invalidate_storage'))) {
+            call_user_func(array('RankMath\\Sitemap\\Cache', 'invalidate_storage'));
+        }
+    }
+
     public static function settings()
     {
         if (self::$settings === null) {
@@ -167,6 +281,10 @@ class NexoFlow_SEO
         $after = array_merge($before, array_intersect_key($changes, self::DEFAULTS));
         update_option(self::SETTINGS, $after);
         self::$settings = $after;
+
+        if (array_intersect_key($before, array_flip(self::ARCHIVE_SETTINGS)) !== array_intersect_key($after, array_flip(self::ARCHIVE_SETTINGS))) {
+            self::clear_other_sitemaps();
+        }
 
         return $before;
     }
@@ -484,22 +602,8 @@ class NexoFlow_SEO
         }
 
         $post_id = self::current_id();
-        $settings = self::settings();
-        $hide = $post_id > 0 && (string) get_post_meta($post_id, self::META_NOINDEX, true) === '1';
 
-        if (is_author() && !empty($settings['noindex_author'])) {
-            $hide = true;
-        } elseif ((is_year() || is_month() || is_day()) && !empty($settings['noindex_date'])) {
-            $hide = true;
-        } elseif (is_tag() && !empty($settings['noindex_tag'])) {
-            $hide = true;
-        } elseif (is_category() && !empty($settings['noindex_category'])) {
-            $hide = true;
-        } elseif ((is_category() || is_tag() || is_tax()) && in_array((int) get_queried_object_id(), array_map('intval', (array) $settings['noindex_term_ids']), true)) {
-            $hide = true;
-        }
-
-        if ($hide) {
+        if (($post_id > 0 && (string) get_post_meta($post_id, self::META_NOINDEX, true) === '1') || self::shown_archive_hidden()) {
             $robots['noindex'] = true;
         }
 
@@ -756,27 +860,23 @@ class NexoFlow_SEO
 
     // ── The sitemap ─────────────────────────────────────────────────────────────
 
+    // WordPress's own sitemap, which another SEO plugin leaves on when its own sitemap is switched off.
+
     public function sitemap_provider($provider, $name)
     {
-        $settings = self::settings();
-
-        return $name === 'users' && self::printing() && !empty($settings['noindex_author']) ? false : $provider;
+        return $name === 'users' && self::archive_hidden('author') && self::hides_archives() ? false : $provider;
     }
 
     public function sitemap_taxonomies($taxonomies)
     {
-        if (!self::printing()) {
+        if (!is_array($taxonomies) || !self::hides_archives()) {
             return $taxonomies;
         }
 
-        $settings = self::settings();
-
-        if (!empty($settings['noindex_category'])) {
-            unset($taxonomies['category']);
-        }
-
-        if (!empty($settings['noindex_tag'])) {
-            unset($taxonomies['post_tag']);
+        foreach (array('category', 'post_tag') as $taxonomy) {
+            if (self::taxonomy_hidden($taxonomy)) {
+                unset($taxonomies[$taxonomy]);
+            }
         }
 
         return $taxonomies;
@@ -786,7 +886,7 @@ class NexoFlow_SEO
     {
         $settings = self::settings();
 
-        if (self::printing() && !empty($settings['noindex_term_ids'])) {
+        if (!empty($settings['noindex_term_ids']) && self::hides_archives()) {
             // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- A few term ids on a term query, for a sitemap page that is built rarely. WordPress offers no other way to leave a term out.
             $args['exclude'] = array_map('intval', (array) $settings['noindex_term_ids']);
         }
@@ -998,15 +1098,200 @@ class NexoFlow_SEO
         return $custom !== '' ? $custom : $url;
     }
 
+    /** All in One SEO's robots tag, as its own attributes ('noindex' => 'noindex'). */
     public function aioseo_robots($robots)
     {
+        if (!is_array($robots)) {
+            return $robots;
+        }
+
         $post_id = self::current_id();
 
-        if ($post_id > 0 && is_array($robots) && (string) get_post_meta($post_id, self::META_NOINDEX, true) === '1') {
+        if (($post_id > 0 && (string) get_post_meta($post_id, self::META_NOINDEX, true) === '1') || (NexoFlow_Client::has_site_key() && self::shown_archive_hidden())) {
             unset($robots['index']);
             $robots['noindex'] = 'noindex';
         }
 
         return $robots;
+    }
+
+    /** All in One SEO's sitemap index: no sitemap of author, date, category or tag pages kept out of search. */
+    public function aioseo_sitemap_indexes($indexes)
+    {
+        if (!is_array($indexes) || !NexoFlow_Client::has_site_key()) {
+            return $indexes;
+        }
+
+        $hidden = array();
+
+        foreach (array('author' => 'author', 'date' => 'date') as $name => $kind) {
+            if (self::archive_hidden($kind)) {
+                $hidden[] = $name;
+            }
+        }
+
+        foreach (array('category', 'post_tag') as $taxonomy) {
+            if (self::taxonomy_hidden($taxonomy)) {
+                $hidden[] = $taxonomy;
+            }
+        }
+
+        if (empty($hidden)) {
+            return $indexes;
+        }
+
+        // Its index entries are named "/<what>-<sitemap file name><page>.xml".
+        $pattern = '#^(?:' . implode('|', array_map('preg_quote', $hidden)) . ')-[^/]*\.xml$#i';
+        $kept = array();
+
+        foreach ($indexes as $index) {
+            $path = is_array($index) && isset($index['loc']) ? (string) wp_parse_url((string) $index['loc'], PHP_URL_PATH) : '';
+
+            if ($path === '' || !preg_match($pattern, basename($path))) {
+                $kept[] = $index;
+            }
+        }
+
+        return $kept;
+    }
+
+    public function aioseo_sitemap_authors($entries)
+    {
+        return NexoFlow_Client::has_site_key() && self::archive_hidden('author') ? array() : $entries;
+    }
+
+    public function aioseo_sitemap_dates($entries)
+    {
+        return NexoFlow_Client::has_site_key() && self::archive_hidden('date') ? array() : $entries;
+    }
+
+    /**
+     * Its term entries are listed together without their taxonomy, so each one kept out of search is marked here and
+     * taken out of the list. (Its own term exclusion would also take every post in those terms out of the sitemap.)
+     */
+    public function aioseo_sitemap_term($entry, $term_id = 0, $taxonomy = '')
+    {
+        if (is_array($entry) && NexoFlow_Client::has_site_key() && self::archive_hidden('term', (string) $taxonomy, (int) $term_id)) {
+            $entry[self::HIDDEN_ENTRY] = true;
+        }
+
+        return $entry;
+    }
+
+    public function aioseo_sitemap_terms($entries)
+    {
+        if (!is_array($entries)) {
+            return $entries;
+        }
+
+        $kept = array();
+
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || empty($entry[self::HIDDEN_ENTRY])) {
+                $kept[] = $entry;
+            }
+        }
+
+        return $kept;
+    }
+
+    // ── Yoast SEO ───────────────────────────────────────────────────────────────
+
+    /**
+     * Yoast SEO's robots values ('index' => 'noindex'). It hands over the page it describes, which may not be the
+     * page being shown (its REST head for a headless site), so the page is read from that first.
+     */
+    public function yoast_robots($robots, $presentation = null)
+    {
+        if (!is_array($robots) || !NexoFlow_Client::has_site_key() || !self::yoast_archive_hidden($presentation)) {
+            return $robots;
+        }
+
+        $robots['index'] = 'noindex';
+
+        // What Yoast SEO itself leaves out of a page kept out of search.
+        foreach (array('imageindex', 'archive', 'snippet', 'max-snippet', 'max-image-preview', 'max-video-preview') as $key) {
+            unset($robots[$key]);
+        }
+
+        return $robots;
+    }
+
+    private static function yoast_archive_hidden($presentation)
+    {
+        $model = is_object($presentation) && isset($presentation->model) && is_object($presentation->model) ? $presentation->model : null;
+
+        if ($model === null || !isset($model->object_type)) {
+            return self::shown_archive_hidden();
+        }
+
+        switch ((string) $model->object_type) {
+            case 'user':
+                return self::archive_hidden('author');
+            case 'date-archive':
+                return self::archive_hidden('date');
+            case 'term':
+                return self::archive_hidden('term', (string) $model->object_sub_type, (int) $model->object_id);
+        }
+
+        return false;
+    }
+
+    /** Yoast SEO and Rank Math: the sitemap of every category, or every tag, kept out of search is not listed. */
+    public function sitemap_exclude_taxonomy($exclude, $taxonomy = '')
+    {
+        return $exclude || (NexoFlow_Client::has_site_key() && self::taxonomy_hidden((string) $taxonomy));
+    }
+
+    public function yoast_sitemap_term_ids($term_ids)
+    {
+        $settings = self::settings();
+
+        if (!NexoFlow_Client::has_site_key() || empty($settings['noindex_term_ids'])) {
+            return $term_ids;
+        }
+
+        return array_values(array_unique(array_merge(array_map('intval', (array) $term_ids), array_map('intval', (array) $settings['noindex_term_ids']))));
+    }
+
+    public function yoast_sitemap_authors($users)
+    {
+        return NexoFlow_Client::has_site_key() && self::archive_hidden('author') ? array() : $users;
+    }
+
+    // ── Rank Math ───────────────────────────────────────────────────────────────
+
+    /** Rank Math's robots values ('index' => 'noindex'), for the page being shown. */
+    public function rank_math_robots($robots)
+    {
+        if (is_array($robots) && NexoFlow_Client::has_site_key() && self::shown_archive_hidden()) {
+            $robots['index'] = 'noindex';
+        }
+
+        return $robots;
+    }
+
+    /** One entry of Rank Math's sitemap, for a term ('term') or an author ('user'): left out when kept out of search. */
+    public function rank_math_sitemap_entry($url, $type = '', $object = null)
+    {
+        if (!NexoFlow_Client::has_site_key()) {
+            return $url;
+        }
+
+        if ($type === 'user' && self::archive_hidden('author')) {
+            return array();
+        }
+
+        if ($type === 'term' && is_object($object) && isset($object->taxonomy, $object->term_id) && self::archive_hidden('term', (string) $object->taxonomy, (int) $object->term_id)) {
+            return array();
+        }
+
+        return $url;
+    }
+
+    /** Rank Math's sitemap index lists its author sitemap whatever the authors filter says, so it is taken out here. */
+    public function rank_math_sitemap_index_entry($item, $type = '')
+    {
+        return $type === 'author' && NexoFlow_Client::has_site_key() && self::archive_hidden('author') ? false : $item;
     }
 }
