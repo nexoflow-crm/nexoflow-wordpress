@@ -42,6 +42,7 @@ foreach ($nexoflow_options as $nexoflow_option) {
 wp_clear_scheduled_hook('nexoflow_page_cache_purge');
 delete_transient('nexoflow_admin_notice');
 delete_transient('nexoflow_agent_db_retry');
+delete_transient('nexoflow_bundled_retry');
 
 global $wpdb;
 

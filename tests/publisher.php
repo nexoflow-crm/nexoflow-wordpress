@@ -103,6 +103,11 @@ if (!function_exists('wp_remote_request')) {
             $answer = array('code' => 200, 'body' => '{"ok":true}');
         }
 
+        // NexoFlow out of reach (a timeout, a host that blocks the connection).
+        if (isset($answer['error'])) {
+            return new WP_Error('http_request_failed', $answer['error']);
+        }
+
         return array(
             'response' => array('code' => $answer['code']),
             'headers' => isset($answer['headers']) ? $answer['headers'] : array(),

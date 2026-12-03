@@ -25,7 +25,7 @@ NexoFlow is an AI SEO team for your website. This plugin is how the team works o
 With the plugin downloaded from NexoFlow:
 
 1. Upload it under **Plugins → Add New Plugin → Upload Plugin** and choose **Install Now**.
-2. Choose **Activate Plugin**. The download carries what connects your site, so it connects by itself.
+2. Choose **Activate Plugin**. The download carries a code that works once and connects your site by itself; it never holds your site connect key.
 
 With the plugin from WordPress.org:
 
@@ -92,7 +92,7 @@ When NexoFlow publishes or changes a page, it tells search engines, Bing among t
 
 = Security and privacy =
 
-The plugin only connects to NexoFlow after a WordPress administrator provides a site connect key.
+The plugin only connects to NexoFlow after a WordPress administrator provides a site connect key: by pasting it, by activating a plugin downloaded from NexoFlow (its one-time code is traded for the key), or by approving NexoFlow in WordPress.
 
 Communication with NexoFlow takes place over HTTPS. The optional sync URL is used only to trigger the plugin to check for pending jobs. It does not receive or contain post content.
 
@@ -157,8 +157,8 @@ No. Uninstall removes NexoFlow settings and the Website Agent request table. Pos
 == Changelog ==
 
 = 2.1.0 =
-* The plugin downloaded from NexoFlow connects the site when it is activated, with nothing to paste. The key it carries is saved like a pasted key, and its file is deleted once the site has connected (or is disconnected). A key is taken once, so a key you change or disconnect by hand stays as you left it.
-* A download from a link the business sent to whoever runs its website carries a code that works once instead of the key: NexoFlow swaps it for the key on activation, and it stops working once used or once the link ends.
+* The plugin downloaded from NexoFlow connects the site when it is activated, with nothing to paste. The download never carries your site connect key: it carries a code that works once, which the plugin trades with NexoFlow for the key on the first admin page after activating. The key is saved like a pasted key and the code's file is deleted.
+* A download that was already used, or that expired or was turned off in NexoFlow, connects nothing and says so in plain words, with where to get a new one. If NexoFlow cannot be reached, the plugin keeps the code and tries again by itself a few minutes later.
 * On a network of sites, only the main site connects from the download; every other site asks for its own key.
 * Connecting from the download waits a few seconds at most on NexoFlow, so a host that blocks the connection does not hold up the admin.
 * "Do it for me" in NexoFlow: after you approve NexoFlow in WordPress, NexoFlow adds this plugin and hands it your site connect key, with nothing to download or paste. Only an administrator's approval can hand the plugin a key.
