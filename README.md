@@ -235,7 +235,7 @@ Returns what this specific site can do right now:
 {
   "success": true,
   "api_version": "1",
-  "plugin": { "version": "2.0.1" },
+  "plugin": { "version": "2.0.2" },
   "site": { "id": "nfsite_3f9c…", "connected": true, "url": "https://example.com/", "language": "en-US", "front_page": { "show": "page", "page_id": 2, "template": null } },
   "wordpress": { "version": "6.9", "php_version": "8.3.6" },
   "theme": { "name": "Hello Elementor", "block_theme": false, "template_parts": [] },

@@ -381,6 +381,8 @@ class NexoFlow_Agent_Provider_SEO implements NexoFlow_Agent_Provider
         return array(
             'tags_by' => NexoFlow_SEO::printing() ? 'nexoflow' : (empty(NexoFlow_SEO::other_plugins()) ? 'none' : NexoFlow_SEO::other_plugins()[0]),
             'other_seo_plugins' => NexoFlow_SEO::other_plugins(),
+            // The SEO plugins whose tags and sitemap keep archives out of search for NexoFlow when one prints them.
+            'archive_hiding_through' => NexoFlow_SEO::ARCHIVE_HIDING_THROUGH,
             'search_visible' => (string) get_option('blog_public') !== '0',
             'https' => strpos(home_url('/'), 'https://') === 0,
             'pretty_addresses' => (string) get_option('permalink_structure') !== '',

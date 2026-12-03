@@ -4,7 +4,7 @@ Tags: seo, structured data, llms.txt, elementor, publishing
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.0.1
+Stable tag: 2.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -69,7 +69,7 @@ The plugin can carry what NexoFlow's site check asks for on each page:
 * a page or post moved to the Trash and brought back, with its old address sent on. The homepage, the blog page, the privacy page and a page with pages under it are refused. Nothing is deleted for good;
 * a plain page cache, only when asked for. It stands aside for any other caching plugin.
 
-No SEO plugin is needed. With one active, it keeps printing its tags, and what NexoFlow writes goes into its fields.
+No SEO plugin is needed. With one active, it keeps printing its tags, and what NexoFlow writes goes into its fields. With All in One SEO, Yoast SEO or Rank Math, archives are kept out of search through that plugin's own robots tag and sitemap.
 
 = Structured data and llms.txt =
 
@@ -120,7 +120,7 @@ New pages are drafts. A page is published, or set as your homepage, only when Ne
 
 = Do I need an SEO plugin? =
 
-No. With none active, the plugin prints each page's search title, description, canonical address and link previews itself. With one active, that plugin keeps printing them, and NexoFlow writes into its fields.
+No. With none active, the plugin prints each page's search title, description, canonical address and link previews itself. With one active, that plugin keeps printing them, and NexoFlow writes into its fields. With All in One SEO, Yoast SEO or Rank Math, author, date, tag and category pages NexoFlow keeps out of search are kept out through that plugin's own robots tag and sitemap.
 
 = Do I need an AI account or an API key? =
 
@@ -147,6 +147,10 @@ The last error is stored and shown on the settings page. Jobs are not retried fo
 No. Uninstall removes NexoFlow settings and the Website Agent request table. Posts and pages stay on the site.
 
 == Changelog ==
+
+= 2.0.2 =
+* Archives kept out of search now work with All in One SEO, Yoast SEO and Rank Math. Until now, with one of them printing the search tags, the author, date, tag and category pages NexoFlow was asked to keep out of search stayed in: NexoFlow stays quiet there, and that plugin printed its own robots tag. NexoFlow now adds noindex to that plugin's robots tag on those pages, leaves them out of its sitemap (the posts in them stay), and has it build its sitemap again. A page that plugin already keeps out stays out.
+* The site's search status lists the SEO plugins archives are kept out of search through.
 
 = 2.0.1 =
 * Elementor 4.4: pages are built with Elementor again. Elementor 4.4 renamed one of the abilities NexoFlow uses, so 2.0.0 said this Elementor version could not build pages. Elementor 4.3 keeps working as before.
