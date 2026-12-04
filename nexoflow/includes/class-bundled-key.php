@@ -134,6 +134,12 @@ class NexoFlow_Bundled_Key
         return __('This site could not reach NexoFlow to connect yet. It tries again by itself in a few minutes.', 'nexoflow');
     }
 
+    /** What the notice says when NexoFlow answered busy (too many tries, or a moment of trouble on its side). */
+    public static function busy_text()
+    {
+        return __('NexoFlow is busy right now. The plugin tries again by itself in a few minutes.', 'nexoflow');
+    }
+
     /** The site is connected to NexoFlow with the key it has: a spent download then needs no word. */
     public static function connected_with_saved_key()
     {
@@ -176,6 +182,15 @@ class NexoFlow_Bundled_Key
         // with its own JSON. Anything else did not come from NexoFlow's answer to this code.
         if ($status === 401 && is_array($decoded) && array_key_exists('ok', $decoded) && $decoded['ok'] === false) {
             return new WP_Error('nexoflow_code_refused', self::refused_text());
+        }
+
+        // Too many tries, or NexoFlow having a moment: busy, not out of reach.
+        if ($status === 429 || $status >= 500) {
+            return new WP_Error(
+                'nexoflow_busy',
+                /* translators: %d: the HTTP status NexoFlow answered with */
+                sprintf(__('NexoFlow answered %d.', 'nexoflow'), $status)
+            );
         }
 
         if ($status >= 200 && $status < 300) {
@@ -251,7 +266,7 @@ class NexoFlow_Bundled_Key
             // Not refused, only not answered: the code still works, so the file stays and it is tried again later. The
             // notice is plain words only; the connection's own message never reaches it.
             set_transient(self::RETRY_TRANSIENT, 1, self::RETRY_AFTER);
-            set_transient(self::notice_name(), array('ok' => false, 'retry' => true), 600);
+            set_transient(self::notice_name(), array('ok' => false, 'retry' => true, 'busy' => $claimed->get_error_code() === 'nexoflow_busy'), 600);
 
             return true;
         }
@@ -344,8 +359,9 @@ class NexoFlow_Bundled_Key
             return;
         }
 
+        // Amber while it tries again by itself, the same as the plugin NexoFlow's own download carries.
         if (!empty($notice['retry'])) {
-            echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html(self::retry_text()) . '</p></div>';
+            echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html(!empty($notice['busy']) ? self::busy_text() : self::retry_text()) . '</p></div>';
 
             return;
         }

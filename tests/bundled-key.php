@@ -49,6 +49,7 @@ $nexoflow_code = nexoflow_bundled_code('3a');
 $nexoflow_key = 'nfwp_' . str_repeat('5c', 24);
 $nexoflow_refused_words = 'This NexoFlow download has already been used, or it expired or was turned off. Download the plugin again from the same link or from NexoFlow, and upload it again. If the link no longer works, ask whoever sent it for a new one.';
 $nexoflow_retry_words = 'This site could not reach NexoFlow to connect yet. It tries again by itself in a few minutes.';
+$nexoflow_busy_words = 'NexoFlow is busy right now. The plugin tries again by itself in a few minutes.';
 $nexoflow_refusal = array('code' => 401, 'body' => '{"ok":false,"error":"This download no longer works. Get a new one from NexoFlow."}');
 
 // Nothing in the download: nothing happens.
@@ -171,12 +172,13 @@ nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true && strpos(nexoflow_bundle
 
 // NexoFlow out of reach, busy, or answering without a key: the code still works, so the file stays for a later try.
 foreach (array(
-    array('answer' => array('error' => 'cURL error 28: Operation timed out'), 'said' => 'a timeout'),
-    array('answer' => array('code' => 503, 'body' => '{"ok":false}'), 'said' => '503'),
-    array('answer' => array('code' => 429, 'body' => '{"ok":false}'), 'said' => '429'),
-    array('answer' => array('code' => 200, 'body' => '{"ok":true}'), 'said' => 'no key'),
-    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"' . nexoflow_bundled_code('11') . '"}'), 'said' => 'a code for a key'),
-    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"<b>"}'), 'said' => 'markup for a key'),
+    array('answer' => array('error' => 'cURL error 28: Operation timed out'), 'said' => 'a timeout', 'busy' => false),
+    array('answer' => array('code' => 503, 'body' => '{"ok":false}'), 'said' => '503', 'busy' => true),
+    array('answer' => array('code' => 500, 'body' => '<html>Error</html>'), 'said' => '500', 'busy' => true),
+    array('answer' => array('code' => 429, 'body' => '{"ok":false}'), 'said' => '429', 'busy' => true),
+    array('answer' => array('code' => 200, 'body' => '{"ok":true}'), 'said' => 'no key', 'busy' => false),
+    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"' . nexoflow_bundled_code('11') . '"}'), 'said' => 'a code for a key', 'busy' => false),
+    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"<b>"}'), 'said' => 'markup for a key', 'busy' => false),
 ) as $nexoflow_case) {
     $GLOBALS['nexoflow_options'] = array();
     $GLOBALS['nexoflow_transients'] = array();
@@ -187,7 +189,10 @@ foreach (array(
     nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']), 'and saves nothing: ' . $nexoflow_case['said']);
     nexoflow_assert(file_exists(NexoFlow_Bundled_Key::path()) && !isset($GLOBALS['nexoflow_options'][NexoFlow_Bundled_Key::USED_OPTION]), 'the code is kept for another try: ' . $nexoflow_case['said']);
     $nexoflow_bundled_html = nexoflow_bundled_notice_html();
-    nexoflow_assert(strpos($nexoflow_bundled_html, esc_html($nexoflow_retry_words)) !== false, 'the notice says in plain words that it tries again: ' . $nexoflow_case['said']);
+    $nexoflow_expected_words = $nexoflow_case['busy'] ? $nexoflow_busy_words : $nexoflow_retry_words;
+    nexoflow_assert(strpos($nexoflow_bundled_html, esc_html($nexoflow_expected_words)) !== false, 'the notice says in plain words that it tries again: ' . $nexoflow_case['said']);
+    nexoflow_assert(strpos($nexoflow_bundled_html, 'notice-warning') !== false, 'in amber, as a retry: ' . $nexoflow_case['said']);
+    nexoflow_assert(strpos($nexoflow_bundled_html, $nexoflow_case['busy'] ? 'could not reach' : 'is busy') === false, 'and only its own words: ' . $nexoflow_case['said']);
     nexoflow_assert(stripos($nexoflow_bundled_html, 'curl') === false && strpos($nexoflow_bundled_html, '503') === false && strpos($nexoflow_bundled_html, 'timed out') === false, 'never the connection\'s own words: ' . $nexoflow_case['said']);
     nexoflow_assert(strpos($nexoflow_bundled_html, 'already been used') === false && strpos($nexoflow_bundled_html, 'Test connection') === false, 'never that the download is spent, nor Test connection: ' . $nexoflow_case['said']);
 }
