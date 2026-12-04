@@ -12,11 +12,12 @@ if (!defined('ABSPATH')) {
  * NexoFlow; the key is saved the way a pasted key is saved, and the site connects at once, with nothing to paste.
  *
  * A code works once, and only while what it came from does: one that was used, expired or turned off is refused, and
- * the notice says in plain words that the download no longer works and where a new one comes from. Refused or traded,
- * the file goes and that code is never tried again (its hash is kept). When NexoFlow cannot be reached, the file stays
- * and the code is tried again a few minutes later. A file that holds anything but a code (a key included) is never
- * taken. On a network of sites only the main site takes it. A plugin installed from anywhere else has no file and asks
- * for the key.
+ * the notice says in plain words that the download no longer works and that it can be downloaded again from the same
+ * link. Refused or traded, the file goes and that code is never tried again (its hash is kept). Only NexoFlow's own
+ * refusal counts: when NexoFlow cannot be reached, or something else answers (a firewall's or a proxy's page), the file
+ * stays and the code is tried again a few minutes later. A spent download on a site that is connected with its key
+ * anyway says nothing. A file that holds anything but a code (a key included) is never taken. On a network of sites
+ * only the main site takes it. A plugin installed from anywhere else has no file and asks for the key.
  */
 class NexoFlow_Bundled_Key
 {
@@ -124,14 +125,27 @@ class NexoFlow_Bundled_Key
     /** What the notice says for a download whose code NexoFlow refused: plain words, and where a new one comes from. */
     public static function refused_text()
     {
-        return __('This NexoFlow download no longer works: it was already used, or it expired or was turned off. Download the plugin again from NexoFlow, or ask whoever sent you the link for a new one.', 'nexoflow');
+        return __('This NexoFlow download has already been used, or it expired or was turned off. Download the plugin again from the same link or from NexoFlow, and upload it again. If the link no longer works, ask whoever sent it for a new one.', 'nexoflow');
+    }
+
+    /** What the notice says while NexoFlow could not be reached: plain words, never the connection's own message. */
+    public static function retry_text()
+    {
+        return __('This site could not reach NexoFlow to connect yet. It tries again by itself in a few minutes.', 'nexoflow');
+    }
+
+    /** The site is connected to NexoFlow with the key it has: a spent download then needs no word. */
+    public static function connected_with_saved_key()
+    {
+        return NexoFlow_Client::site_key() !== '' && (int) get_option('nexoflow_connected', 0) === 1;
     }
 
     /**
      * Trades the download's one-time connect code for the site connect key at NexoFlow, once. The code goes as a
-     * header, never in the address, and no redirect is followed. The key; a WP_Error 'nexoflow_code_refused' when
-     * NexoFlow refused the code (it never works again); any other WP_Error when NexoFlow could not be reached or did
-     * not answer with a key, and the code may be tried again later.
+     * header, never in the address, and no redirect is followed. The key; a WP_Error 'nexoflow_code_refused' only for
+     * NexoFlow's own refusal, a 401 whose JSON says ok: false (the code never works again); any other WP_Error when
+     * NexoFlow could not be reached, something else answered (a firewall's or a proxy's page), or the answer held no
+     * key, and the code is tried again later.
      */
     public static function claim($code)
     {
@@ -158,8 +172,9 @@ class NexoFlow_Bundled_Key
             return $key;
         }
 
-        // NexoFlow answers every code that does not work the same way: used, expired, turned off or never made.
-        if (in_array($status, array(401, 403, 404, 410), true)) {
+        // NexoFlow answers every code that does not work the same way (used, expired, turned off or never made): a 401
+        // with its own JSON. Anything else did not come from NexoFlow's answer to this code.
+        if ($status === 401 && is_array($decoded) && array_key_exists('ok', $decoded) && $decoded['ok'] === false) {
             return new WP_Error('nexoflow_code_refused', self::refused_text());
         }
 
@@ -214,10 +229,10 @@ class NexoFlow_Bundled_Key
         $hash = hash('sha256', $code);
 
         if (get_option(self::USED_OPTION, '') === $hash) {
-            // The same download again: its code was tried already. Without a key saved, it did not work then either.
+            // The same download again: its code was tried already. On a site connected anyway, nothing to say.
             self::forget_file();
 
-            if (NexoFlow_Client::site_key() !== '') {
+            if (self::connected_with_saved_key()) {
                 return false;
             }
 
@@ -233,9 +248,10 @@ class NexoFlow_Bundled_Key
         $claimed = self::claim($code);
 
         if (is_wp_error($claimed) && $claimed->get_error_code() !== 'nexoflow_code_refused') {
-            // Not refused, only not answered: the code still works, so the file stays and it is tried again later.
+            // Not refused, only not answered: the code still works, so the file stays and it is tried again later. The
+            // notice is plain words only; the connection's own message never reaches it.
             set_transient(self::RETRY_TRANSIENT, 1, self::RETRY_AFTER);
-            set_transient(self::notice_name(), array('ok' => false, 'message' => $claimed->get_error_message(), 'test' => false, 'retry' => true), 600);
+            set_transient(self::notice_name(), array('ok' => false, 'retry' => true), 600);
 
             return true;
         }
@@ -244,7 +260,11 @@ class NexoFlow_Bundled_Key
         self::forget_file();
 
         if (is_wp_error($claimed)) {
-            // No key was saved, so Test connection has nothing to try.
+            // No key was saved, so Test connection has nothing to try; a site connected anyway hears nothing.
+            if (self::connected_with_saved_key()) {
+                return false;
+            }
+
             set_transient(self::notice_name(), array('ok' => false, 'refused' => true), 600);
 
             return true;
@@ -324,6 +344,12 @@ class NexoFlow_Bundled_Key
             return;
         }
 
+        if (!empty($notice['retry'])) {
+            echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html(self::retry_text()) . '</p></div>';
+
+            return;
+        }
+
         $message = isset($notice['message']) && is_string($notice['message']) ? rtrim($notice['message']) : '';
 
         // A reason from the connection (a cURL error, say) may not end a sentence.
@@ -337,10 +363,6 @@ class NexoFlow_Bundled_Key
                 __('NexoFlow could not connect this site yet: %s', 'nexoflow'),
                 $message
             ));
-
-        if (!empty($notice['retry'])) {
-            echo ' ' . esc_html__('It tries again by itself in a few minutes.', 'nexoflow');
-        }
 
         // A download's code that did not work saved no key: Test connection has nothing to try.
         if (!isset($notice['test']) || $notice['test'] !== false) {

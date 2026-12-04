@@ -47,7 +47,9 @@ add_action('nexoflow_site_key_saved', function ($user_id) use (&$nexoflow_bundle
 
 $nexoflow_code = nexoflow_bundled_code('3a');
 $nexoflow_key = 'nfwp_' . str_repeat('5c', 24);
-$nexoflow_refused_words = 'This NexoFlow download no longer works: it was already used, or it expired or was turned off. Download the plugin again from NexoFlow, or ask whoever sent you the link for a new one.';
+$nexoflow_refused_words = 'This NexoFlow download has already been used, or it expired or was turned off. Download the plugin again from the same link or from NexoFlow, and upload it again. If the link no longer works, ask whoever sent it for a new one.';
+$nexoflow_retry_words = 'This site could not reach NexoFlow to connect yet. It tries again by itself in a few minutes.';
+$nexoflow_refusal = array('code' => 401, 'body' => '{"ok":false,"error":"This download no longer works. Get a new one from NexoFlow."}');
 
 // Nothing in the download: nothing happens.
 @unlink(NexoFlow_Bundled_Key::path());
@@ -116,30 +118,65 @@ nexoflow_bundled_key_file($nexoflow_code);
 $GLOBALS['nexoflow_api_requests'] = array();
 nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true && $GLOBALS['nexoflow_api_requests'] === array(), 'A used download is not tried again');
 nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']), 'and a key removed by hand stays removed');
-nexoflow_assert(strpos(nexoflow_bundled_notice_html(), 'This NexoFlow download no longer works') !== false, 'The next admin page says the download no longer works');
+nexoflow_assert(strpos(nexoflow_bundled_notice_html(), esc_html($nexoflow_refused_words)) !== false, 'The next admin page says the download no longer works, and to download it again from the same link');
 
-// A used, expired or turned-off code: NexoFlow refuses them all the same way. Nothing saved, plain words, no Test connection.
-foreach (array(401, 403, 404, 410) as $nexoflow_status) {
+// A used, expired or turned-off code: NexoFlow refuses them all the same way, a 401 with its own JSON. Nothing saved,
+// plain words, no Test connection.
+$GLOBALS['nexoflow_options'] = array();
+$GLOBALS['nexoflow_transients'] = array();
+nexoflow_bundled_key_file(nexoflow_bundled_code('1e'));
+$GLOBALS['nexoflow_api_requests'] = array();
+$GLOBALS['nexoflow_api_answers'] = array($nexoflow_refusal);
+nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true, 'A refused code is tried once');
+nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']) && count($GLOBALS['nexoflow_api_requests']) === 1, 'nothing is saved or sent after it');
+nexoflow_assert(!file_exists(NexoFlow_Bundled_Key::path()), 'the file goes: the same code is never tried again');
+$nexoflow_bundled_html = nexoflow_bundled_notice_html();
+nexoflow_assert(strpos($nexoflow_bundled_html, esc_html($nexoflow_refused_words)) !== false, 'the notice says the download no longer works, and to download it again from the same link');
+nexoflow_assert(strpos($nexoflow_bundled_html, 'Test connection') === false && strpos($nexoflow_bundled_html, 'notice-error') !== false, 'with no Test connection to send them to');
+
+// Only NexoFlow's own refusal spends the code: a firewall's or a proxy's 403, 404 or 410, or a 401 that is not NexoFlow's
+// JSON, never reached NexoFlow's answer to this code, so the file stays and it is tried again after the wait.
+foreach (array(
+    'a firewall 403 page' => array('code' => 403, 'body' => '<html><body>Forbidden by the firewall</body></html>'),
+    'a 404 page' => array('code' => 404, 'body' => '<html><body>Not Found</body></html>'),
+    'a 410' => array('code' => 410, 'body' => '{"ok":false}'),
+    'a 403 with JSON' => array('code' => 403, 'body' => '{"ok":false}'),
+    'a 401 page' => array('code' => 401, 'body' => '<html>Authorization Required</html>'),
+    'a 401 without ok' => array('code' => 401, 'body' => '{"error":"nope"}'),
+) as $nexoflow_case => $nexoflow_answer) {
     $GLOBALS['nexoflow_options'] = array();
-    nexoflow_bundled_key_file(nexoflow_bundled_code(dechex($nexoflow_status)[0] . 'e'));
-    $GLOBALS['nexoflow_api_requests'] = array();
-    $GLOBALS['nexoflow_api_answers'] = array(array('code' => $nexoflow_status, 'body' => '{"ok":false,"error":"This download no longer works. Get a new one from NexoFlow."}'));
-    nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true, 'A refused code is tried once (' . $nexoflow_status . ')');
-    nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']) && count($GLOBALS['nexoflow_api_requests']) === 1, 'nothing is saved or sent after it (' . $nexoflow_status . ')');
-    nexoflow_assert(!file_exists(NexoFlow_Bundled_Key::path()), 'the file goes: the same code is never tried again (' . $nexoflow_status . ')');
+    $GLOBALS['nexoflow_transients'] = array();
+    nexoflow_bundled_key_file(nexoflow_bundled_code('2f'));
+    $GLOBALS['nexoflow_api_answers'] = array($nexoflow_answer);
+    nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true, 'Not NexoFlow\'s refusal is reported: ' . $nexoflow_case);
+    nexoflow_assert(file_exists(NexoFlow_Bundled_Key::path()) && !isset($GLOBALS['nexoflow_options'][NexoFlow_Bundled_Key::USED_OPTION]), 'the code is kept for another try: ' . $nexoflow_case);
+    nexoflow_assert((bool) get_transient(NexoFlow_Bundled_Key::RETRY_TRANSIENT), 'and tried again after the wait: ' . $nexoflow_case);
     $nexoflow_bundled_html = nexoflow_bundled_notice_html();
-    nexoflow_assert(strpos($nexoflow_bundled_html, esc_html($nexoflow_refused_words)) !== false, 'the notice says the download no longer works and where a new one comes from (' . $nexoflow_status . ')');
-    nexoflow_assert(strpos($nexoflow_bundled_html, 'Test connection') === false && strpos($nexoflow_bundled_html, 'notice-error') !== false, 'with no Test connection to send them to (' . $nexoflow_status . ')');
+    nexoflow_assert(strpos($nexoflow_bundled_html, esc_html($nexoflow_retry_words)) !== false && strpos($nexoflow_bundled_html, 'already been used') === false, 'the notice says it tries again, never that the download is spent: ' . $nexoflow_case);
 }
+
+// A spent download on a site connected with its key anyway: nothing said, the file goes.
+$GLOBALS['nexoflow_options'] = array('nexoflow_site_key' => $nexoflow_key, 'nexoflow_connected' => 1);
+$GLOBALS['nexoflow_transients'] = array();
+nexoflow_bundled_key_file(nexoflow_bundled_code('3e'));
+$GLOBALS['nexoflow_api_answers'] = array($nexoflow_refusal);
+nexoflow_assert(NexoFlow_Bundled_Key::adopt() === false, 'A spent download on a connected site reports nothing');
+nexoflow_assert(!file_exists(NexoFlow_Bundled_Key::path()) && nexoflow_bundled_notice_html() === '', 'its file goes and nothing is said');
+nexoflow_assert(($GLOBALS['nexoflow_options']['nexoflow_site_key'] ?? '') === $nexoflow_key, 'and the key the site has stays');
+// A key saved that NexoFlow no longer takes is not connected: the download is said to be spent.
+$GLOBALS['nexoflow_options'] = array('nexoflow_site_key' => $nexoflow_key, 'nexoflow_connected' => 0);
+nexoflow_bundled_key_file(nexoflow_bundled_code('4d'));
+$GLOBALS['nexoflow_api_answers'] = array($nexoflow_refusal);
+nexoflow_assert(NexoFlow_Bundled_Key::adopt() === true && strpos(nexoflow_bundled_notice_html(), 'already been used') !== false, 'On a site that is not connected, the spent download is said to be spent');
 
 // NexoFlow out of reach, busy, or answering without a key: the code still works, so the file stays for a later try.
 foreach (array(
-    array('answer' => array('error' => 'cURL error 28: Operation timed out'), 'said' => 'cURL error 28: Operation timed out.'),
-    array('answer' => array('code' => 503, 'body' => '{"ok":false}'), 'said' => 'NexoFlow answered 503.'),
-    array('answer' => array('code' => 429, 'body' => '{"ok":false}'), 'said' => 'NexoFlow answered 429.'),
-    array('answer' => array('code' => 200, 'body' => '{"ok":true}'), 'said' => 'NexoFlow sent no key.'),
-    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"' . nexoflow_bundled_code('11') . '"}'), 'said' => 'NexoFlow sent no key.'),
-    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"<b>"}'), 'said' => 'NexoFlow sent no key.'),
+    array('answer' => array('error' => 'cURL error 28: Operation timed out'), 'said' => 'a timeout'),
+    array('answer' => array('code' => 503, 'body' => '{"ok":false}'), 'said' => '503'),
+    array('answer' => array('code' => 429, 'body' => '{"ok":false}'), 'said' => '429'),
+    array('answer' => array('code' => 200, 'body' => '{"ok":true}'), 'said' => 'no key'),
+    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"' . nexoflow_bundled_code('11') . '"}'), 'said' => 'a code for a key'),
+    array('answer' => array('code' => 200, 'body' => '{"ok":true,"key":"<b>"}'), 'said' => 'markup for a key'),
 ) as $nexoflow_case) {
     $GLOBALS['nexoflow_options'] = array();
     $GLOBALS['nexoflow_transients'] = array();
@@ -150,8 +187,9 @@ foreach (array(
     nexoflow_assert(!isset($GLOBALS['nexoflow_options']['nexoflow_site_key']), 'and saves nothing: ' . $nexoflow_case['said']);
     nexoflow_assert(file_exists(NexoFlow_Bundled_Key::path()) && !isset($GLOBALS['nexoflow_options'][NexoFlow_Bundled_Key::USED_OPTION]), 'the code is kept for another try: ' . $nexoflow_case['said']);
     $nexoflow_bundled_html = nexoflow_bundled_notice_html();
-    nexoflow_assert(strpos($nexoflow_bundled_html, esc_html($nexoflow_case['said'])) !== false && strpos($nexoflow_bundled_html, 'It tries again by itself in a few minutes.') !== false, 'the notice says what happened and that it tries again: ' . $nexoflow_case['said']);
-    nexoflow_assert(strpos($nexoflow_bundled_html, 'no longer works') === false && strpos($nexoflow_bundled_html, 'Test connection') === false, 'never that the download is spent, nor Test connection: ' . $nexoflow_case['said']);
+    nexoflow_assert(strpos($nexoflow_bundled_html, esc_html($nexoflow_retry_words)) !== false, 'the notice says in plain words that it tries again: ' . $nexoflow_case['said']);
+    nexoflow_assert(stripos($nexoflow_bundled_html, 'curl') === false && strpos($nexoflow_bundled_html, '503') === false && strpos($nexoflow_bundled_html, 'timed out') === false, 'never the connection\'s own words: ' . $nexoflow_case['said']);
+    nexoflow_assert(strpos($nexoflow_bundled_html, 'already been used') === false && strpos($nexoflow_bundled_html, 'Test connection') === false, 'never that the download is spent, nor Test connection: ' . $nexoflow_case['said']);
 }
 // Inside the wait, admin pages send nothing; once it is over, the code is tried again and connects.
 $GLOBALS['nexoflow_api_requests'] = array();
